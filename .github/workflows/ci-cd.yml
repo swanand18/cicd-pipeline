@@ -1,0 +1,152 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  APP_NAME: cicd-demo
+  AWS_REGION: ap-south-1
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  # ── Job 1: Test ─────────────────────────────────────────
+  test:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r app/requirements.txt
+          pip install flake8 pytest pytest-cov
+
+      - name: Lint with flake8
+        run: flake8 app/ --max-line-length=120 --exclude=venv
+
+      - name: Run tests with coverage
+        run: |
+          python -m pytest tests/ -v \
+            --cov=app \
+            --cov-report=xml \
+            --cov-report=term-missing \
+            --junitxml=junit.xml
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+
+  # ── Job 2: Build Docker Image ───────────────────────────
+  build:
+    name: Build & Push Docker
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tags }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set build metadata
+        id: meta
+        run: |
+          echo "tags=${{ env.APP_NAME }}:${{ github.run_number }}" >> $GITHUB_OUTPUT
+          echo "version=1.0.${{ github.run_number }}" >> $GITHUB_OUTPUT
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --build-arg BUILD_NUMBER=${{ github.run_number }} \
+            --build-arg APP_VERSION=1.0.${{ github.run_number }} \
+            -t ${{ env.APP_NAME }}:${{ github.run_number }} \
+            -t ${{ env.APP_NAME }}:latest \
+            .
+          echo "✅ Docker image built: ${{ env.APP_NAME }}:${{ github.run_number }}"
+
+  # ── Job 3: Package & Upload to S3 ──────────────────────
+  package:
+    name: Package & Upload to S3
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Package application
+        run: |
+          ARTIFACT="$APP_NAME-${{ github.run_number }}.tar.gz"
+          tar -czf "$ARTIFACT" app/ scripts/ ansible/ Dockerfile \
+            --exclude='**/__pycache__' --exclude='**/*.pyc'
+          echo "ARTIFACT=$ARTIFACT" >> $GITHUB_ENV
+          echo "Artifact size: $(du -sh $ARTIFACT)"
+
+      - name: Upload to S3
+        run: |
+          aws s3 cp "$ARTIFACT" \
+            "s3://${{ secrets.S3_BUCKET }}/releases/$APP_NAME/${{ github.run_number }}/$ARTIFACT"
+          echo "✅ Uploaded to s3://${{ secrets.S3_BUCKET }}/releases/$APP_NAME/${{ github.run_number }}/"
+
+  # ── Job 4: Deploy to EC2 ────────────────────────────────
+  deploy:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    needs: package
+    environment: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy to EC2 via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ec2-user
+          key: ${{ secrets.EC2_SSH_KEY }}
+          timeout: 120s
+          script: |
+            bash -s < /dev/stdin << 'DEPLOY'
+            /opt/cicd-demo/scripts/deploy.sh \
+              "${{ secrets.S3_BUCKET }}" \
+              "${{ github.run_number }}" \
+              "${{ env.APP_NAME }}-${{ github.run_number }}.tar.gz" \
+              "1.0.${{ github.run_number }}"
+            DEPLOY
+
+      - name: Smoke test
+        run: |
+          sleep 10
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            "http://${{ secrets.EC2_HOST }}:5000/health")
+          if [ "$STATUS" != "200" ]; then
+            echo "❌ Smoke test failed: HTTP $STATUS"
+            exit 1
+          fi
+          echo "✅ Smoke test passed: HTTP $STATUS"

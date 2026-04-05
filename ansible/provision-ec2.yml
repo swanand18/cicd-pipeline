@@ -1,0 +1,138 @@
+---
+# ============================================================
+#  Ansible Playbook — Provision EC2 for CI/CD deployment
+#  Run: ansible-playbook -i inventory.ini provision-ec2.yml
+# ============================================================
+
+- name: Provision EC2 for cicd-demo app
+  hosts: webservers
+  become: yes
+  vars:
+    app_user: ec2-user
+    app_dir: /opt/cicd-demo
+    app_port: 5000
+    python_version: "3.11"
+    aws_region: ap-south-1
+
+  tasks:
+
+    # ── System Updates ──────────────────────────────────────
+    - name: Update all packages
+      yum:
+        name: "*"
+        state: latest
+        update_cache: yes
+
+    # ── Install Dependencies ────────────────────────────────
+    - name: Install required packages
+      yum:
+        name:
+          - python3
+          - python3-pip
+          - python3-venv
+          - git
+          - curl
+          - unzip
+          - awscli
+        state: present
+
+    # ── AWS CLI v2 ──────────────────────────────────────────
+    - name: Install AWS CLI v2
+      shell: |
+        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "/tmp/awscliv2.zip"
+        unzip -q /tmp/awscliv2.zip -d /tmp
+        /tmp/aws/install --update
+        rm -rf /tmp/aws /tmp/awscliv2.zip
+      args:
+        creates: /usr/local/bin/aws
+
+    # ── App Directory ───────────────────────────────────────
+    - name: Create application directory
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
+    - name: Create log directory
+      file:
+        path: /var/log/cicd-demo
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
+    # ── Firewall ────────────────────────────────────────────
+    - name: Open app port in firewall
+      firewalld:
+        port: "{{ app_port }}/tcp"
+        permanent: yes
+        state: enabled
+        immediate: yes
+      ignore_errors: yes   # may not be running on all AMIs
+
+    # ── Systemd Service Placeholder ─────────────────────────
+    - name: Create placeholder systemd service
+      copy:
+        dest: /etc/systemd/system/cicd-demo.service
+        content: |
+          [Unit]
+          Description=CI/CD Demo Flask App (placeholder)
+          After=network.target
+
+          [Service]
+          User={{ app_user }}
+          WorkingDirectory={{ app_dir }}/app
+          ExecStart=/bin/echo "App not yet deployed"
+          Restart=no
+
+          [Install]
+          WantedBy=multi-user.target
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Reload systemd daemon
+      systemd:
+        daemon_reload: yes
+
+    # ── SSH Hardening ───────────────────────────────────────
+    - name: Disable root SSH login
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^PermitRootLogin"
+        line: "PermitRootLogin no"
+      notify: Restart sshd
+
+    - name: Disable password authentication
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^PasswordAuthentication"
+        line: "PasswordAuthentication no"
+      notify: Restart sshd
+
+    # ── Validation ──────────────────────────────────────────
+    - name: Verify Python3 is available
+      command: python3 --version
+      register: python_version_output
+      changed_when: false
+
+    - name: Print Python version
+      debug:
+        msg: "Python: {{ python_version_output.stdout }}"
+
+    - name: Verify AWS CLI
+      command: aws --version
+      register: aws_cli_version
+      changed_when: false
+
+    - name: Print AWS CLI version
+      debug:
+        msg: "AWS CLI: {{ aws_cli_version.stdout }}"
+
+  handlers:
+    - name: Restart sshd
+      service:
+        name: sshd
+        state: restarted
