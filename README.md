@@ -1,33 +1,48 @@
-# CI/CD Pipeline — Jenkins + Docker + AWS EC2 + S3
+# 🚀 CI/CD Pipeline — Jenkins + Docker + AWS (Production-Ready DevOps Project)
 
-> **Stack:** Python Flask · Docker · Jenkins · GitHub Actions · Ansible · AWS S3 · AWS EC2
-> **Author:** Swanand Awatade | Binary Hat Pvt. Ltd.
-> **Timeline:** Jun 2022 – Jul 2022
+> **End-to-End CI/CD Pipeline with automated build, test, containerization, and deployment on AWS using Jenkins & GitHub Actions**
+
+---
+
+## 👨‍💻 Author
+
+**Swanand Awatade**
+DevOps / Cloud / Automation Engineer
+
+---
+
+## 🧰 Tech Stack
+
+* **Application:** Python Flask
+* **CI/CD:** Jenkins, GitHub Actions
+* **Containerization:** Docker, Docker Compose
+* **Automation:** Ansible
+* **Cloud:** AWS EC2, AWS S3
+* **Testing:** pytest, pytest-cov
+* **Code Quality:** flake8
+* **Process Management:** systemd
 
 ---
 
 ## 📐 Architecture
 
-```
-Developer
-    │
-    ▼ git push
-GitHub Repository
-    │
-    ├── Jenkins (Webhook trigger)
-    │       │
-    │       ├── 1. Checkout
-    │       ├── 2. Install Dependencies
-    │       ├── 3. Lint (flake8)
-    │       ├── 4. Unit Tests + Coverage
-    │       ├── 5. Build Docker Image
-    │       ├── 6. Package Artifact (.tar.gz)
-    │       ├── 7. Upload to AWS S3
-    │       ├── 8. SSH Deploy to EC2
-    │       └── 9. Smoke Test
-    │
-    └── (Alternative) GitHub Actions — same flow
-```
+![CI/CD Architecture](docs/images/architecture.png)
+
+### 🔍 Flow Overview
+
+1. Developer pushes code to GitHub
+2. GitHub triggers:
+
+   * Jenkins Pipeline (via webhook)
+   * OR GitHub Actions workflow
+3. Pipeline executes:
+
+   * Build + Test + Lint
+   * Docker Image creation
+   * Artifact packaging
+4. Artifact uploaded to AWS S3
+5. Deployment triggered on EC2 via SSH
+6. Application restarted and validated using health checks
 
 ---
 
@@ -35,73 +50,73 @@ GitHub Repository
 
 ```
 cicd-pipeline/
-├── app/
-│   ├── app.py               # Flask application
-│   └── requirements.txt     # Python dependencies
-├── tests/
-│   └── test_app.py          # Unit tests (pytest)
-├── scripts/
-│   └── deploy.sh            # Deploy script (runs ON EC2)
-├── ansible/
-│   ├── provision-ec2.yml    # Ansible playbook to set up EC2
-│   └── inventory.ini        # Target hosts
-├── jenkins/
-│   └── Jenkinsfile          # Full declarative Jenkins pipeline
-├── .github/workflows/
-│   └── ci-cd.yml            # GitHub Actions (alternative CI)
-├── Dockerfile               # Multi-stage Docker build
-├── docker-compose.yml       # Local development
+├── app/                     # Flask application
+├── tests/                   # Unit tests
+├── scripts/                 # Deployment scripts
+├── ansible/                 # Infrastructure automation
+├── jenkins/                 # Jenkins pipeline config
+├── .github/workflows/       # GitHub Actions CI/CD
+├── Dockerfile               # Container build
+├── docker-compose.yml       # Local dev environment
+├── docs/images/             # Architecture diagrams
 └── README.md
 ```
 
 ---
 
-## 🚀 Quick Start (Local)
+## ⚡ Quick Start (Local Development)
 
 ```bash
-# Clone the repository
-git clone https://github.com/swanand18/cicd-pipeline-demo.git
-cd cicd-pipeline-demo
+# Clone repo
+git clone https://github.com/swanand18/cicd-pipeline.git
+cd cicd-pipeline
 
-# Run locally with Docker Compose
+# Run app locally
 docker compose up --build
-
-# Visit
-open http://localhost:5000
-open http://localhost:5000/health
-open http://localhost:5000/api/info
 ```
 
-**Run tests locally:**
+### 🌐 Access Application
+
+* http://localhost:5000
+* http://localhost:5000/health
+* http://localhost:5000/api/info
+
+---
+
+## 🧪 Run Tests Locally
+
 ```bash
 pip install -r app/requirements.txt pytest pytest-cov
-python -m pytest tests/ -v --cov=app
+pytest tests/ -v --cov=app
 ```
 
 ---
 
-## ☁️ AWS Setup
+## ☁️ AWS Infrastructure Setup
 
-### 1. Create S3 Bucket
+### 1️⃣ Create S3 Bucket
+
 ```bash
 aws s3 mb s3://your-cicd-artifacts-bucket --region ap-south-1
-aws s3api put-bucket-versioning \
-    --bucket your-cicd-artifacts-bucket \
-    --versioning-configuration Status=Enabled
 ```
 
-### 2. Launch EC2 Instance
-- AMI: Amazon Linux 2023
-- Type: t2.micro (free tier) or t3.small
-- Security Group: Open port 5000 (app) and 22 (SSH)
-- IAM Role: Attach a role with `AmazonS3ReadOnlyAccess`
+---
 
-### 3. Provision EC2 with Ansible
+### 2️⃣ Launch EC2 Instance
+
+* AMI: Amazon Linux 2023
+* Instance: t2.micro / t3.small
+* Open Ports:
+
+  * 22 (SSH)
+  * 5000 (App)
+* Attach IAM Role with S3 access
+
+---
+
+### 3️⃣ Provision EC2 (Ansible)
+
 ```bash
-# Update ansible/inventory.ini with your EC2 IP
-nano ansible/inventory.ini
-
-# Run provisioning playbook
 ansible-playbook -i ansible/inventory.ini ansible/provision-ec2.yml
 ```
 
@@ -109,105 +124,128 @@ ansible-playbook -i ansible/inventory.ini ansible/provision-ec2.yml
 
 ## 🔧 Jenkins Setup
 
-### Prerequisites
-- Jenkins 2.440+
-- Plugins: Git, Pipeline, AWS Steps, SSH Agent, HTML Publisher
+### Required Plugins
 
-### Jenkins Credentials to Configure
+* Git
+* Pipeline
+* AWS Steps
+* SSH Agent
+* HTML Publisher
 
-| Credential ID      | Type             | Value                        |
-|--------------------|------------------|------------------------------|
-| `S3_BUCKET_NAME`   | Secret text      | Your S3 bucket name          |
-| `EC2_HOST_IP`      | Secret text      | Your EC2 public IP           |
-| `aws-credentials`  | AWS credentials  | AWS Access Key + Secret Key  |
-| `ec2-ssh-key`      | SSH private key  | Your EC2 .pem file content   |
+---
 
-### Create Pipeline Job
-1. New Item → Pipeline
-2. Definition: Pipeline script from SCM
-3. SCM: Git → your repo URL
-4. Script Path: `jenkins/Jenkinsfile`
-5. Build Triggers: ✅ GitHub hook trigger for GITScm polling
+### 🔐 Credentials Setup
+
+| ID              | Type        | Description         |
+| --------------- | ----------- | ------------------- |
+| S3_BUCKET_NAME  | Secret Text | S3 bucket           |
+| EC2_HOST_IP     | Secret Text | EC2 public IP       |
+| aws-credentials | AWS         | Access + Secret Key |
+| ec2-ssh-key     | SSH Key     | EC2 private key     |
+
+---
+
+### ⚙️ Pipeline Setup
+
+1. Create new Pipeline job
+2. Select: *Pipeline from SCM*
+3. Repo URL → your GitHub repo
+4. Script Path → `jenkins/Jenkinsfile`
+5. Enable webhook trigger
 
 ---
 
 ## 🐙 GitHub Actions Setup
 
-Add these secrets in **Settings → Secrets and variables → Actions**:
+Add secrets in:
 
-| Secret Name            | Value                    |
-|------------------------|--------------------------|
-| `AWS_ACCESS_KEY_ID`    | IAM user access key      |
-| `AWS_SECRET_ACCESS_KEY`| IAM user secret key      |
-| `S3_BUCKET`            | Your S3 bucket name      |
-| `EC2_HOST`             | EC2 public IP            |
-| `EC2_SSH_KEY`          | Contents of your .pem    |
+**Settings → Secrets → Actions**
 
----
-
-## 🔁 Pipeline Stages
-
-| # | Stage                | Tool              | Description                              |
-|---|----------------------|-------------------|------------------------------------------|
-| 1 | Checkout             | Git               | Pull latest code                         |
-| 2 | Install Dependencies | pip               | Install Python packages                  |
-| 3 | Lint                 | flake8            | Code style & syntax check                |
-| 4 | Test                 | pytest + cov      | Unit tests + HTML coverage report        |
-| 5 | Build Docker Image   | Docker            | Multi-stage build (tests run inside)     |
-| 6 | Package Artifact     | tar               | Create .tar.gz deployment bundle         |
-| 7 | Upload to S3         | AWS CLI / S3      | Store versioned artifact                 |
-| 8 | Deploy to EC2        | SSH + systemd     | Pull from S3, restart service            |
-| 9 | Smoke Test           | curl              | Verify /health returns HTTP 200          |
+| Secret                | Description     |
+| --------------------- | --------------- |
+| AWS_ACCESS_KEY_ID     | IAM access key  |
+| AWS_SECRET_ACCESS_KEY | IAM secret      |
+| S3_BUCKET             | Artifact bucket |
+| EC2_HOST              | Instance IP     |
+| EC2_SSH_KEY           | Private key     |
 
 ---
 
-## 🔄 Rollback
+## 🔁 CI/CD Pipeline Stages
 
-The deploy script automatically rolls back to the previous backup if the health check fails post-deployment. Manual rollback:
+| Stage    | Tool   | Description     |
+| -------- | ------ | --------------- |
+| Checkout | Git    | Pull code       |
+| Install  | pip    | Dependencies    |
+| Lint     | flake8 | Code quality    |
+| Test     | pytest | Unit tests      |
+| Build    | Docker | Container build |
+| Package  | tar    | Artifact        |
+| Upload   | AWS S3 | Storage         |
+| Deploy   | SSH    | EC2 deploy      |
+| Validate | curl   | Health check    |
+
+---
+
+## 🔄 Rollback Strategy
+
+* Automatic rollback on failed health check
+* Backup stored on EC2
+
+### Manual Rollback
 
 ```bash
-# SSH into EC2
-ssh -i your-key.pem ec2-user@<EC2_IP>
-
-# List backups
-ls -lh /opt/cicd-demo-backups/
-
-# Restore a backup
-tar -xzf /opt/cicd-demo-backups/backup-YYYYMMDD-HHMMSS.tar.gz -C /opt/cicd-demo/
+ssh -i key.pem ec2-user@<EC2_IP>
+ls /opt/cicd-demo-backups/
+tar -xzf backup.tar.gz -C /opt/cicd-demo/
 systemctl restart cicd-demo
 ```
 
 ---
 
-## 📊 Endpoints
+## 🌐 API Endpoints
 
-| Endpoint      | Method | Description                         |
-|---------------|--------|-------------------------------------|
-| `/`           | GET    | Application home page               |
-| `/health`     | GET    | Health check (returns JSON)         |
-| `/api/info`   | GET    | App metadata (version, build, env)  |
-
----
-
-## 🛠 Technologies Used
-
-- **Python / Flask** — Application
-- **Gunicorn** — Production WSGI server
-- **Docker** — Multi-stage containerization
-- **Jenkins** — CI/CD orchestration
-- **GitHub Actions** — Alternative CI
-- **Ansible** — EC2 provisioning
-- **AWS S3** — Artifact storage
-- **AWS EC2** — Deployment target
-- **systemd** — Process management on EC2
-- **pytest / flake8** — Testing & linting
+| Endpoint    | Description  |
+| ----------- | ------------ |
+| `/`         | Home         |
+| `/health`   | Health check |
+| `/api/info` | Metadata     |
 
 ---
 
-## 📈 Results Achieved
+## 📊 Key Features
 
-- ✅ Automated build → test → deploy in **< 5 minutes**
-- ✅ Zero-downtime deployments via automatic rollback
-- ✅ 100% test coverage on core routes
-- ✅ Versioned artifacts in S3 for every build
-- ✅ Smoke tests confirm every production deploy
+* ✅ Fully automated CI/CD pipeline
+* ✅ Dockerized application
+* ✅ Multi-tool integration (Jenkins + GitHub Actions)
+* ✅ Infrastructure automation using Ansible
+* ✅ AWS deployment with artifact versioning
+* ✅ Zero-downtime deployment with rollback
+* ✅ Test coverage & linting integrated
+
+---
+
+## 📈 Results
+
+* 🚀 Deployment time reduced to **< 5 minutes**
+* 🔁 Reliable rollback mechanism
+* 📦 Versioned artifacts for traceability
+* 🧪 Automated testing ensures stability
+
+---
+
+## 🔮 Future Improvements
+
+* Kubernetes deployment (EKS)
+* Helm charts for release management
+* Terraform for full IaC
+* Prometheus + Grafana monitoring
+* Blue-Green / Canary deployment
+
+---
+
+## ⭐ If you found this useful
+
+Give a ⭐ on GitHub and connect on LinkedIn!
+
+---
